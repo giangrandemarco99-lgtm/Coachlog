@@ -1,4 +1,4 @@
-var CACHE = 'coachlog-vela-v1';
+var CACHE = 'coachlog-vela-v3';
 var FILES = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', function (e) {
