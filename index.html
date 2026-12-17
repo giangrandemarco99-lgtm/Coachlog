@@ -684,6 +684,7 @@
         r.finalFleets = (r.finalFleets && typeof r.finalFleets === 'object') ? r.finalFleets : {};
         r.divs = (r.divs && typeof r.divs === 'object') ? r.divs : {};
         r.fleets = (r.fleets && typeof r.fleets === 'object') ? r.fleets : {};
+        r.heatsN = (r.heatsN && typeof r.heatsN === 'object') ? r.heatsN : {};
         r.fleetExtra = r.fleetExtra || '';
         if (Object.keys(r.finalFleets).length && r.dayList.length) {
           var ldy = r.dayList.slice().sort(function (a, b) { return a.date < b.date ? -1 : 1; }).pop();
@@ -987,6 +988,27 @@
     function tripKm(t) { return sum(t.legs, function (l) { return +l.km || 0; }); }
     function getTrip(id) { for (var i = 0; i < S.trips.length; i++) if (S.trips[i].id === id) return S.trips[i]; return null; }
     function getRegatta(id) { for (var i = 0; i < S.regattas.length; i++) if (S.regattas[i].id === id) return S.regattas[i]; return null; }
+    function heatsOf(r, div) { return Math.max(0, Math.floor(+((r.heatsN || {})[div]) || 0)); }
+    function heatNames(div, n) {
+      var base = HEATS[div] || [], out = [];
+      for (var i = 0; i < n; i++) out.push(base[i] || ('Batteria ' + (i + 1)));
+      return out;
+    }
+    /* divide i partecipanti in modo uniforme: 150 su 3 batterie = 50 + 50 + 50 */
+    function heatSizes(r, div) {
+      var n = heatsOf(r, div), tot = Math.floor(+((r.fleets || {})[div]) || 0);
+      if (!n || !tot) return [];
+      var base = Math.floor(tot / n), rem = tot % n, out = [];
+      for (var i = 0; i < n; i++) out.push(base + (i < rem ? 1 : 0));
+      return out;
+    }
+    function heatSummary(r, div) {
+      var names = heatNames(div, heatsOf(r, div)), sizes = heatSizes(r, div);
+      if (!names.length) return '';
+      return names.map(function (nm, i) { return nm + (sizes[i] ? ' ' + sizes[i] : ''); }).join(' · ');
+    }
+    function regHeats(r) { return sum(DIVS, function (d) { return heatsOf(r, d); }); }
+    function regFleet(r) { var t = sum(DIVS, function (d) { return Math.floor(+((r.fleets || {})[d]) || 0); }); return t || (+r.fleet || 0); }
     function finalFleetOf(r, aid) {
       var days = r.dayList.slice().sort(function (a, b) { return a.date < b.date ? 1 : -1; });
       for (var i = 0; i < days.length; i++) { var v = (days[i].fleetOf || {})[aid]; if (v) return v; }
@@ -1204,7 +1226,7 @@
           if (rg && e.dayIndex === e.dayCount - 1) res += ' | FINALE: ' + fmtStand(rg.final) + (rg.fleet ? ' (su ' + rg.fleet + ')' : '') + (e.present.some(function (pid) { return finalFleetOf(rg, pid); }) ? ' | FLOTTE: ' + e.present.filter(function (pid) { return finalFleetOf(rg, pid); }).map(function (pid) { return athName(pid) + ': ' + finalFleetOf(rg, pid); }).join(', ') : '');
         }
         var row = [e.kind === 'r' ? 'Regata' : 'Allenamento', seasonName(e.seasonId), fmtDate(e.date), e.name || '', e.place || '', e.timeslot || '',
-          (+e.hours ? String(e.hours).replace('.', ',') : ''), dayLabel, e.windRange, e.windDir, e.seaState, names, gear, res, (e.focus || []).join(', '), (e.notes || '').replace(/\r?\n/g, ' '), e.waterType || '', e.current || '', '', '', e.currentStr || '', e.currentDir || '', String(e.currentKts || '').replace('.', ','), e.races == null ? '' : e.races, e.heats == null ? '' : e.heats, e.fleetDay == null ? '' : e.fleetDay, (e.series || []).join(' + ')];
+          (+e.hours ? String(e.hours).replace('.', ',') : ''), dayLabel, e.windRange, e.windDir, e.seaState, names, gear, res, (e.focus || []).join(', '), (e.notes || '').replace(/\r?\n/g, ' '), e.waterType || '', e.current || '', '', '', e.currentStr || '', e.currentDir || '', String(e.currentKts || '').replace('.', ','), e.races == null ? '' : e.races, (e.kind === 'r' && getRegatta(e.regId) ? regHeats(getRegatta(e.regId)) || '' : ''), (e.kind === 'r' && getRegatta(e.regId) ? regFleet(getRegatta(e.regId)) || '' : ''), (e.series || []).join(' + ')];
         lines.push(row.map(cell).join(';'));
       });
       S.trips.slice().sort(function (a, b) { return a.date < b.date ? -1 : 1; }).forEach(function (t) {
@@ -1763,8 +1785,6 @@
         if (idx >= 0) {
           var dd = r.dayList[idx], info = (dd.series || []).slice();
           if (dd.races !== '' && dd.races != null) info.push(plural(+dd.races, 'prova', 'prove'));
-          if (dd.heats !== '' && dd.heats != null) info.push(plural(+dd.heats, 'batteria', 'batterie'));
-          if (dd.fleetDay !== '' && dd.fleetDay != null) info.push(dd.fleetDay + ' barche');
           if (info.length) h += '<div class="muted small" style="margin-top:6px">' + info.join(' · ') + '</div>';
         }
         h += '<div class="hist-actions"><button type="button" class="btn btn-mini btn-primary" data-act="race-open" data-id="' + esc(r.id) + '">Apri regata</button></div></div>';
@@ -1918,6 +1938,8 @@
           '<div class="field"><label class="field-label">Classe</label><input id="nr-klass" class="input" placeholder="ILCA 4" autocomplete="off" /></div></div>' +
           '<div class="grid-2"><div class="field"><label class="field-label">Partecipanti Cadetti</label><input id="nr-fc" type="number" inputmode="numeric" min="0" class="input" placeholder="facoltativo" /></div>' +
           '<div class="field"><label class="field-label">Partecipanti Juniores</label><input id="nr-fj" type="number" inputmode="numeric" min="0" class="input" placeholder="facoltativo" /></div></div>' +
+          '<div class="grid-2"><div class="field"><label class="field-label">Batterie Cadetti</label><input id="nr-hc" type="number" inputmode="numeric" min="0" class="input" placeholder="es. 2" /></div>' +
+          '<div class="field"><label class="field-label">Batterie Juniores</label><input id="nr-hj" type="number" inputmode="numeric" min="0" class="input" placeholder="es. 5" /></div></div>' +
           '<p class="hint" style="margin:0">Verranno create in automatico le giornate dal primo all\'ultimo giorno: in ognuna inserirai la classifica a fine giornata.</p>',
         onOk: function () {
           var start = $('nr-start').value, end = $('nr-end').value || start;
@@ -1928,7 +1950,7 @@
           if (d <= end) { toast('Massimo 14 giornate'); return false; }
           var r = {
             id: uid('r'), kind: 'r', seasonId: S.activeSeason, name: $('nr-name').value.trim() || 'Regata', place: addPlace($('nr-place').value) || $('nr-place-sel').value, klass: $('nr-klass').value.trim(),
-            date: start, end: end, fleet: '', present: [], gear: {}, final: {}, finalFleets: {}, divs: {}, fleets: { Cadetti: $('nr-fc').value.trim(), Juniores: $('nr-fj').value.trim() }, fleetExtra: '', notes: '',
+            date: start, end: end, fleet: '', present: [], gear: {}, final: {}, finalFleets: {}, divs: {}, fleets: { Cadetti: $('nr-fc').value.trim(), Juniores: $('nr-fj').value.trim() }, heatsN: { Cadetti: $('nr-hc').value.trim(), Juniores: $('nr-hj').value.trim() }, fleetExtra: '', notes: '',
             dayList: days.map(function (x) { return { date: x, hours: '', windRange: '7-12 kts', windDir: 'S', seaState: 'Formato', waterType: 'Mare', current: 'No', currentStr: '', currentDir: '', notes: '', standings: {} }; })
           };
           S.regattas.push(r);
@@ -2021,11 +2043,9 @@
         ['Qualifica', 'Finale'].map(function (x) {
           return '<button type="button" class="chip' + ((d.series || []).indexOf(x) >= 0 ? ' is-selected' : '') + '" data-act="rday-series" data-i="' + i + '" data-val="' + x + '">' + x + '</button>';
         }).join('') + '</div></div>';
-      h += '<div class="grid-3s">' + [['races', 'Prove fatte'], ['heats', 'Batterie'], ['fleetDay', 'Barche in gara']].map(function (x) {
-        return '<div class="field"><label class="field-label">' + x[1] + '</label><input type="number" inputmode="numeric" min="0" placeholder="—" class="input" value="' + esc(d[x[0]]) + '" data-bind="rday" data-i="' + i + '" data-f="' + x[0] + '" /></div>';
-      }).join('') + '</div>';
+      h += '<div class="field"><label class="field-label">Prove fatte</label><input type="number" inputmode="numeric" min="0" placeholder="—" class="input" value="' + esc(d.races) + '" data-bind="rday" data-i="' + i + '" data-f="races" /></div>';
       if ((d.series || []).indexOf('Qualifica') >= 0 && r.present.length) {
-        h += '<div class="field"><span class="field-label">Batteria di qualifica (colore)</span>';
+        h += '<div class="field"><span class="field-label">Batteria di qualifica (colore)</span>' + (DIVS.map(function (dv) { var sm = heatSummary(r, dv); return sm ? '<div class="muted small" style="margin-bottom:4px">' + dv + ': ' + esc(sm) + '</div>' : ''; }).join(''));
         r.present.forEach(function (aid) {
           var cur = (d.heatOf || {})[aid] || '';
           h += '<div class="stand-row" style="grid-template-columns:1fr 150px"><span class="nm">' + esc(athName(aid)) + '</span>' + selectHTML(heatOpts(r, aid, cur), cur, 'data-bind="rheat" data-i="' + i + '" data-aid="' + esc(aid) + '"') + '</div>';
@@ -2068,8 +2088,15 @@
       var h = '<div class="card"><div class="card-head"><div><h3 class="card-title">Categorie e partecipanti</h3><p class="card-sub">Cadetti e Juniores hanno classifiche separate e un numero di partecipanti diverso (limiti di età). Scegli la categoria di ogni atleta prima della regata.</p></div></div>';
       if (!r.present.length) return h + '<div class="muted small">Segna prima gli atleti in regata.</div></div>';
       h += '<div class="grid-2" style="margin-bottom:12px">' + DIVS.map(function (dv) {
-        return '<div class="field" style="margin-bottom:0"><label class="field-label">Partecipanti ' + dv + '</label><input type="number" inputmode="numeric" min="0" class="input" placeholder="es. ' + (dv === 'Cadetti' ? '65' : '700') + '" value="' + esc((r.fleets || {})[dv] || '') + '" data-bind="rfleets" data-div="' + dv + '" /></div>';
+        return '<div class="field" style="margin-bottom:0"><label class="field-label">Partecipanti ' + dv + '</label><input type="number" inputmode="numeric" min="0" class="input" placeholder="es. ' + (dv === 'Cadetti' ? '65' : '150') + '" value="' + esc((r.fleets || {})[dv] || '') + '" data-bind="rfleets" data-div="' + dv + '" /></div>';
       }).join('') + '</div>';
+      h += '<div class="grid-2" style="margin-bottom:12px">' + DIVS.map(function (dv) {
+        return '<div class="field" style="margin-bottom:0"><label class="field-label">Batterie ' + dv + '</label><input type="number" inputmode="numeric" min="0" class="input" placeholder="es. ' + (dv === 'Cadetti' ? '2' : '3') + '" value="' + esc((r.heatsN || {})[dv] || '') + '" data-bind="rheatsn" data-div="' + dv + '" /></div>';
+      }).join('') + '</div>';
+      DIVS.forEach(function (dv) {
+        var sm = heatSummary(r, dv);
+        if (sm) h += '<div class="storage-note" style="margin:0 0 8px"><b>' + dv + ':</b> ' + esc(sm) + '</div>';
+      });
       r.present.forEach(function (aid) {
         h += '<div class="stand-row" style="grid-template-columns:1fr 150px"><span class="nm">' + esc(athName(aid)) + '</span>' + selectHTML(DIVS, (r.divs || {})[aid] || '', 'data-bind="rdiv" data-aid="' + esc(aid) + '"') + '</div>';
       });
@@ -2082,8 +2109,12 @@
       return o;
     }
     function heatOpts(r, aid, cur) {
-      var dv = (r.divs || {})[aid];
-      var o = dv && HEATS[dv] ? HEATS[dv].slice() : HEATS.Juniores.concat(HEATS.Cadetti);
+      var dv = (r.divs || {})[aid], o = [];
+      if (dv && HEATS[dv]) o = heatsOf(r, dv) ? heatNames(dv, heatsOf(r, dv)) : HEATS[dv].slice();
+      else {
+        DIVS.forEach(function (d) { if (heatsOf(r, d)) o = o.concat(heatNames(d, heatsOf(r, d))); });
+        if (!o.length) o = HEATS.Juniores.concat(HEATS.Cadetti);
+      }
       if (cur && o.indexOf(cur) < 0) o.push(cur);
       return o;
     }
@@ -2191,9 +2222,10 @@
         if (el.value) { r.divs[aid] = el.value; var aa = getAth(aid); if (aa) aa.division = el.value; } else delete r.divs[aid];
         if (isChange) { save(); renderCalendar(); }
         return;
-      } else if (bind === 'rfleets') {
-        r.fleets = r.fleets || {};
-        r.fleets[el.getAttribute('data-div')] = el.value;
+      } else if (bind === 'rfleets' || bind === 'rheatsn') {
+        var tgt = bind === 'rfleets' ? (r.fleets = r.fleets || {}) : (r.heatsN = r.heatsN || {});
+        tgt[el.getAttribute('data-div')] = el.value;
+        if (isChange) { save(); renderCalendar(); return; }
       } else if (bind === 'rdfleet') {
         var fd = r.dayList[i];
         if (!fd) return;
@@ -2603,16 +2635,17 @@
       h += statsCard('Luoghi', 'Dove ti alleni e gareggi · ore e uscite', barsHTML(distWithNone(entries, [], function (e) { return e.place; }).sort(function (a, b) { return b.h - a.h; })));
       var rd = entries.filter(function (e) { return e.kind === 'r'; });
       var withRaces = rd.filter(function (e) { return e.races !== '' && e.races != null; });
-      var withHeats = rd.filter(function (e) { return e.heats !== '' && e.heats != null; });
-      var withFleet = rd.filter(function (e) { return +e.fleetDay > 0; });
+      var rgs = regsOfEntries(rd);
+      var withHeats = rgs.filter(function (r) { return regHeats(r) > 0; });
+      var withFleet = rgs.filter(function (r) { return regFleet(r) > 0; });
       var nQ = rd.filter(function (e) { return (e.series || []).indexOf('Qualifica') >= 0; }).length;
       var nF = rd.filter(function (e) { return (e.series || []).indexOf('Finale') >= 0; }).length;
       if (withRaces.length || withHeats.length || withFleet.length || nQ || nF) {
         var kp = '<div class="kpi-grid">';
         if (nQ || nF) kp += '<div class="kpi"><b>' + nQ + '</b><span>giornate di qualifica</span></div><div class="kpi"><b>' + nF + '</b><span>giornate di finale</span></div>';
         if (withRaces.length) kp += '<div class="kpi accent"><b>' + sum(withRaces, function (e) { return +e.races || 0; }) + '</b><span>prove disputate</span></div><div class="kpi"><b>' + String(Math.round(sum(withRaces, function (e) { return +e.races || 0; }) / withRaces.length * 10) / 10).replace('.', ',') + '</b><span>prove per giornata (' + withRaces.length + ' giornate)</span></div>';
-        if (withHeats.length) kp += '<div class="kpi"><b>' + sum(withHeats, function (e) { return +e.heats || 0; }) + '</b><span>batterie</span></div>';
-        if (withFleet.length) kp += '<div class="kpi"><b>' + Math.round(sum(withFleet, function (e) { return +e.fleetDay; }) / withFleet.length) + '</b><span>barche in gara (media)</span></div>';
+        if (withHeats.length) kp += '<div class="kpi"><b>' + sum(withHeats, regHeats) + '</b><span>batterie (totale regate)</span></div>';
+        if (withFleet.length) kp += '<div class="kpi"><b>' + Math.round(sum(withFleet, regFleet) / withFleet.length) + '</b><span>partecipanti per regata (media)</span></div>';
         h += statsCard('Giornate di regata', 'Solo giornate in cui hai inserito il dato', kp + '</div>');
       }
       var hAgg = {};
@@ -2908,7 +2941,7 @@
           var chips = document.querySelectorAll('[data-act="set-hours"]');
           for (var i = 0; i < chips.length; i++) chips[i].classList.toggle('is-selected', parseFloat(chips[i].getAttribute('data-val')) === parseFloat(el.value));
         }
-      } else if (bind === 'rd' || bind === 'rday' || bind === 'rstand' || bind === 'rfinal' || bind === 'rfleet' || bind === 'rdiv' || bind === 'rfleets' || bind === 'rheat' || bind === 'rdfleet') {
+      } else if (bind === 'rd' || bind === 'rday' || bind === 'rstand' || bind === 'rfinal' || bind === 'rfleet' || bind === 'rdiv' || bind === 'rfleets' || bind === 'rheatsn' || bind === 'rheat' || bind === 'rdfleet') {
         onRegattaInput(bind, el, e.type === 'change');
       } else if (bind === 'trip' || bind === 'leg') {
         if (!tripDraft) return;
@@ -2931,7 +2964,7 @@
       var el = e.target;
       var bind = el.getAttribute && el.getAttribute('data-bind');
       if (!bind) return;
-      if (bind === 'draft' || bind === 'rd' || bind === 'rday' || bind === 'rstand' || bind === 'rfinal' || bind === 'rfleet' || bind === 'rdiv' || bind === 'rfleets' || bind === 'rheat' || bind === 'rdfleet' || bind === 'ath' || bind === 'trip' || bind === 'leg') { onInput(e); return; }
+      if (bind === 'draft' || bind === 'rd' || bind === 'rday' || bind === 'rstand' || bind === 'rfinal' || bind === 'rfleet' || bind === 'rdiv' || bind === 'rfleets' || bind === 'rheatsn' || bind === 'rheat' || bind === 'rdfleet' || bind === 'ath' || bind === 'trip' || bind === 'leg') { onInput(e); return; }
       if (bind === 'draft-select') { getDraft(el.getAttribute('data-kind'))[el.getAttribute('data-field')] = el.value; }
       else if (bind === 'borrow') {
         if (!el.value) return;
